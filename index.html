@@ -1,0 +1,1687 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mission Control - ぼうけんのしょ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DotGothic16&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --gold:#ffd700;--gold-dim:#b8960f;--gold-glow:rgba(255,215,0,0.3);
+  --bg:#1a1008;--bg2:#0a0a1a;--bg3:#12081e;
+  --win-bg:#0c0820;--win-border:#ffd700;--win-border-inner:rgba(255,215,0,0.3);
+  --text:#f0f0f0;--text-dim:#8a8a7a;
+  --hp:#00cc44;--mp:#4488ff;--exp:#ffcc00;
+  --stone1:#3a2a18;--stone2:#2a1c10;--sidebar-w:200px;--char-w:248px;
+}
+html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--text);font-family:'DotGothic16',monospace,sans-serif;image-rendering:pixelated}
+
+/* Stone wall texture */
+body::before{
+  content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
+  background:
+    repeating-linear-gradient(90deg,transparent 0 63px,rgba(13,8,0,0.4) 63px 65px),
+    repeating-linear-gradient(0deg,transparent 0 31px,rgba(13,8,0,0.4) 31px 33px);
+}
+body::after{
+  content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
+  background:radial-gradient(ellipse 800px 600px at center,rgba(255,215,0,0.03),transparent);
+}
+
+/* Scanline overlay */
+#scanlines{
+  position:fixed;inset:0;pointer-events:none;z-index:9999;
+  background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,0.07) 2px,rgba(0,0,0,0.07) 4px);
+}
+
+::-webkit-scrollbar{width:6px}
+::-webkit-scrollbar-track{background:var(--bg)}
+::-webkit-scrollbar-thumb{background:var(--gold-dim);border-radius:3px}
+
+/* ===== DQ WINDOW ===== */
+.dq-win{
+  background:var(--win-bg);border:3px solid var(--win-border);border-radius:12px;
+  padding:14px 18px;position:relative;
+  box-shadow:inset 0 0 0 2px #000,0 4px 20px rgba(0,0,0,0.6);
+}
+.dq-win::before{
+  content:'';position:absolute;inset:3px;border:1px solid var(--win-border-inner);
+  border-radius:8px;pointer-events:none;
+}
+@keyframes slideInUp{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:translateY(0)}}
+.dq-win{animation:slideInUp .35s ease both}
+
+/* ===== LAYOUT ===== */
+.app{display:flex;height:100vh;position:relative;z-index:1}
+
+/* ===== SIDEBAR ===== */
+.sidebar{
+  width:var(--sidebar-w);min-width:var(--sidebar-w);background:var(--bg2);
+  border-right:2px solid var(--gold-dim);display:flex;flex-direction:column;
+  padding:12px 0;z-index:10;
+}
+.sidebar-logo{text-align:center;padding:12px 12px 20px;border-bottom:1px solid rgba(255,215,0,0.15);margin-bottom:8px;line-height:1.8}
+.sidebar-logo .logo-icon{font-size:28px;display:block;margin-bottom:4px}
+.sidebar-logo .title{font-size:13px;color:var(--gold);letter-spacing:2px}
+.sidebar-logo .sub{font-size:10px;color:var(--text-dim);margin-top:2px;display:block}
+.nav-item{display:flex;align-items:center;gap:10px;padding:11px 16px;cursor:pointer;transition:all .2s;font-size:13px;color:var(--text-dim);border-left:3px solid transparent}
+.nav-item:hover{background:rgba(255,215,0,0.05);color:var(--text)}
+.nav-item.active{background:rgba(255,215,0,0.08);color:var(--gold);border-left-color:var(--gold)}
+.nav-item .icon{font-size:16px;width:22px;text-align:center}
+.nav-item .cursor-arrow{opacity:0;color:var(--gold);transition:opacity .2s;width:14px;font-size:12px}
+.nav-item:hover .cursor-arrow,.nav-item.active .cursor-arrow{opacity:1}
+.sidebar-footer{margin-top:auto;padding:12px 16px;border-top:1px solid rgba(255,215,0,0.1);font-size:10px;color:var(--text-dim);text-align:center;line-height:1.6}
+
+/* ===== MAIN ===== */
+.main{flex:1;display:flex;flex-direction:column;overflow:hidden;position:relative}
+.main-header{display:flex;align-items:center;justify-content:space-between;padding:10px 20px;background:var(--bg2);border-bottom:2px solid var(--gold-dim);min-height:50px}
+.main-header h1{font-size:14px;color:var(--gold);letter-spacing:2px}
+.header-stats{display:flex;gap:16px;font-size:11px;color:var(--text-dim)}
+.header-stats span{display:flex;align-items:center;gap:4px}
+.main-content{flex:1;overflow-y:auto;padding:20px;padding-right:calc(var(--char-w) + 28px)}
+
+/* ===== MESSAGE BAR ===== */
+.msg-bar{margin-bottom:16px}
+.msg-bar .dq-win{text-align:center;font-size:14px;line-height:1.8;min-height:48px;display:flex;align-items:center;justify-content:center;gap:4px}
+.msg-cursor{display:inline-block;width:10px;height:14px;background:var(--text);vertical-align:middle;animation:blink .6s step-end infinite}
+@keyframes blink{50%{opacity:0}}
+
+/* ===== SCREENS ===== */
+.screen{display:none;animation:slideIn .4s ease both}
+.screen.active{display:block}
+@keyframes slideIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+
+/* ===== CHAR PANEL (RIGHT) ===== */
+.char-panel{
+  position:fixed;top:50px;right:0;width:var(--char-w);height:calc(100vh - 50px);
+  background:var(--bg2);border-left:2px solid var(--gold-dim);
+  padding:14px 12px;z-index:10;display:flex;flex-direction:column;gap:10px;overflow-y:auto;
+}
+.party-header{font-size:12px;color:var(--gold);letter-spacing:2px;text-align:center;margin-bottom:4px}
+.party-member{background:var(--win-bg);border:2px solid rgba(255,215,0,0.3);border-radius:8px;padding:10px;display:flex;align-items:center;gap:8px;transition:all .2s;position:relative}
+.party-member:hover{border-color:var(--gold);box-shadow:0 0 12px var(--gold-glow)}
+.party-sprite-wrap{width:40px;height:52px;position:relative;flex-shrink:0;display:flex;align-items:center;justify-content:center}
+.party-sprite-px{position:relative;width:4px;height:4px;background:transparent;image-rendering:pixelated;animation:charBounce 2.5s ease-in-out infinite}
+@keyframes charBounce{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+.party-member:nth-child(2) .party-sprite-px{animation-delay:.3s}
+.party-member:nth-child(3) .party-sprite-px{animation-delay:.6s}
+.party-member:nth-child(4) .party-sprite-px{animation-delay:.9s}
+.party-member:nth-child(5) .party-sprite-px{animation-delay:1.2s}
+.party-member:nth-child(6) .party-sprite-px{animation-delay:1.5s}
+.party-info{flex:1;min-width:0}
+.party-name{font-size:11px;font-weight:bold;letter-spacing:1px}
+.party-lv{font-size:10px;color:var(--gold)}
+.party-bars{display:flex;flex-direction:column;gap:3px;margin-top:4px}
+.mini-bar{display:flex;align-items:center;gap:4px;font-size:9px}
+.mini-bar-label{width:18px;font-weight:bold}
+.mini-bar-track{flex:1;height:6px;background:#1a1a2e;border-radius:2px;overflow:hidden}
+.mini-bar-fill{height:100%;border-radius:1px;transition:width 1s ease}
+.fill-hp{background:var(--hp)}.fill-mp{background:var(--mp)}
+.mini-bar-val{width:28px;text-align:right;font-size:8px;color:var(--text-dim)}
+.party-condition{position:absolute;top:4px;right:6px;font-size:8px;padding:1px 5px;border-radius:3px}
+.cond-fight{background:rgba(0,204,68,0.15);color:#00cc44}
+.cond-magic{background:rgba(68,136,255,0.15);color:#4488ff}
+.cond-heal{background:rgba(68,204,136,0.15);color:#44cc88}
+.cond-deploy{background:rgba(238,68,68,0.15);color:#ee4444}
+
+/* ===== PIXEL ART SPRITE ===== */
+.px-sprite{
+  position:relative;width:4px;height:4px;background:transparent;
+  image-rendering:pixelated;display:inline-block;flex-shrink:0;
+}
+
+/* ===== OFFICE SCREEN ===== */
+.office-stats{display:flex;gap:12px;margin-bottom:20px;flex-wrap:wrap}
+.office-stat{flex:1;min-width:120px;text-align:center}
+.office-stat .dq-win{padding:12px 10px}
+.office-stat .num{font-size:22px;color:var(--gold);display:block;margin-bottom:2px}
+.office-stat .lbl{font-size:10px;color:var(--text-dim);display:block}
+
+/* Office room */
+.office-room{
+  position:relative;width:100%;height:360px;margin-bottom:20px;
+  border:3px solid var(--gold-dim);border-radius:12px;overflow:hidden;
+  background:
+    repeating-linear-gradient(90deg,transparent 0 39px,rgba(80,50,20,0.3) 39px 41px),
+    repeating-linear-gradient(0deg,transparent 0 39px,rgba(80,50,20,0.3) 39px 41px),
+    #2a1a08;
+  box-shadow:inset 0 0 0 2px #000;
+}
+.office-room::before{
+  content:'';position:absolute;inset:0;
+  background:radial-gradient(ellipse 60% 40% at 50% 30%,rgba(255,200,80,0.08),transparent);
+  pointer-events:none;z-index:0;
+}
+
+/* Throne */
+.throne-wrap{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:5;text-align:center}
+.throne-base{
+  width:80px;height:70px;position:relative;margin:0 auto;
+  background:linear-gradient(180deg,#8b6914,#5a3d08);
+  border:3px solid #ffd700;border-radius:6px 6px 2px 2px;
+  box-shadow:0 4px 16px rgba(0,0,0,0.6),inset 0 2px 4px rgba(255,215,0,0.2);
+}
+.throne-back{
+  position:absolute;top:-50px;left:5px;right:5px;height:54px;
+  background:linear-gradient(180deg,#a07820,#6b4a10);
+  border:3px solid #ffd700;border-radius:4px 4px 0 0;
+  box-shadow:inset 0 2px 4px rgba(255,215,0,0.2);
+}
+.throne-back::after{content:'★';position:absolute;top:6px;left:50%;transform:translateX(-50%);color:#ffd700;font-size:16px;text-shadow:0 0 8px #ffd700}
+.throne-char{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);z-index:6;margin-bottom:-4px}
+.throne-label{font-size:10px;color:var(--gold);text-align:center;margin-top:4px;text-shadow:0 0 6px var(--gold-glow)}
+
+/* Walking chars */
+.walk-char{position:absolute;bottom:40px;z-index:4;text-align:center}
+.walk-char .walk-name{font-size:9px;color:var(--gold);text-align:center;margin-top:2px;white-space:nowrap}
+.walk-char .walk-bubble{
+  position:absolute;bottom:calc(100% + 2px);left:50%;transform:translateX(-50%);
+  background:#fff;color:#000;font-size:9px;padding:4px 7px;border-radius:6px;
+  white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .3s;
+  box-shadow:0 2px 6px rgba(0,0,0,0.4);
+}
+.walk-char .walk-bubble::after{content:'';position:absolute;top:100%;left:50%;transform:translateX(-50%);border:4px solid transparent;border-top-color:#fff}
+.walk-char:hover .walk-bubble{opacity:1}
+
+@keyframes walkRight{
+  0%{left:5%}50%{left:85%}51%{left:85%}100%{left:5%}
+}
+@keyframes walkLeft{
+  0%{left:80%}50%{left:5%}51%{left:5%}100%{left:80%}
+}
+@keyframes walkRight2{
+  0%{left:10%}60%{left:75%}61%{left:75%}100%{left:10%}
+}
+@keyframes walkLeft2{
+  0%{left:70%}55%{left:8%}56%{left:8%}100%{left:70%}
+}
+.wc1{bottom:50px;animation:walkRight 12s linear infinite}
+.wc2{bottom:70px;animation:walkLeft 15s linear infinite}
+.wc3{bottom:30px;animation:walkRight2 18s linear infinite;animation-delay:-6s}
+.wc4{bottom:60px;animation:walkLeft2 13s linear infinite;animation-delay:-3s}
+
+/* ===== DESK LAYOUT ===== */
+.office-floor{display:grid;grid-template-columns:repeat(2,1fr);gap:16px;max-width:820px}
+.desk-unit{position:relative;transition:all .3s}
+.desk-unit:hover{transform:translateY(-3px)}
+.desk-header{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.desk-avatar{width:48px;height:60px;display:flex;align-items:center;justify-content:center;position:relative;flex-shrink:0}
+.desk-avatar .px-sprite{animation:charBounce 2.5s ease-in-out infinite}
+.desk-avatar::after{content:'';position:absolute;bottom:-3px;left:50%;transform:translateX(-50%);width:28px;height:5px;background:radial-gradient(ellipse,rgba(0,0,0,0.4),transparent);border-radius:50%}
+.desk-name{font-size:12px;font-weight:bold;letter-spacing:1px}
+.desk-role{font-size:10px;color:var(--text-dim);margin-top:1px}
+.desk-level{font-size:10px;color:var(--gold);margin-top:1px}
+.desk-bars{margin-bottom:8px}
+.bar-row{display:flex;align-items:center;gap:6px;margin-bottom:3px;font-size:10px}
+.bar-label{width:24px;text-align:right;font-weight:bold}
+.bar-track{flex:1;height:8px;background:#1a1a2e;border-radius:2px;overflow:hidden;border:1px solid #333}
+.bar-fill{height:100%;border-radius:1px;transition:width 1s ease}
+.bar-hp{background:var(--hp)}.bar-mp{background:var(--mp)}.bar-exp{background:var(--exp)}
+.bar-val{width:52px;text-align:right;font-size:9px;color:var(--text-dim)}
+.desk-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:2px 10px;font-size:10px;padding:6px 8px;background:rgba(0,0,0,0.3);border-radius:4px;margin-bottom:8px}
+.desk-stat{display:flex;justify-content:space-between}
+.desk-stat-l{color:rgba(255,255,255,0.4)}.desk-stat-v{color:var(--gold)}
+.speech-bubble{background:#fff;color:#000;font-size:11px;padding:8px 10px;border-radius:8px;line-height:1.6;position:relative;margin-top:6px}
+.speech-bubble::before{content:'';position:absolute;top:-7px;left:18px;border-left:7px solid transparent;border-right:7px solid transparent;border-bottom:7px solid #fff}
+.sparkle-zone{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.sparkle{position:absolute;font-size:10px;opacity:0;animation:sparkleAnim 1.5s ease-out forwards}
+@keyframes sparkleAnim{0%{opacity:0;transform:translateY(0) scale(.5)}30%{opacity:1;transform:translateY(-10px) scale(1)}100%{opacity:0;transform:translateY(-30px) scale(.3)}}
+.levelup-tag{position:absolute;top:-6px;right:10px;font-size:10px;color:var(--gold);opacity:0;transition:opacity .3s;animation:lvFloat 2s ease-in-out infinite;pointer-events:none;text-shadow:0 0 8px var(--gold-glow)}
+@keyframes lvFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+.desk-unit:hover .levelup-tag{opacity:1}
+
+/* ===== COMMAND WINDOW ===== */
+.cmd-title{font-size:13px;color:var(--gold);margin-bottom:10px;letter-spacing:2px}
+.cmd-list{list-style:none}
+.cmd-item{padding:9px 14px;border-bottom:1px solid rgba(255,215,0,0.08);display:flex;align-items:center;gap:10px;cursor:pointer;transition:background .2s;font-size:13px}
+.cmd-item:hover{background:rgba(255,215,0,0.06)}
+.cmd-item:last-child{border-bottom:none}
+.cmd-arrow{color:var(--gold);font-size:12px;opacity:0;transition:opacity .2s;width:14px}
+.cmd-item:hover .cmd-arrow{opacity:1;animation:arrowBlink .8s step-end infinite}
+@keyframes arrowBlink{50%{opacity:.3}}
+.cmd-assignee{font-size:16px}
+.cmd-status{margin-left:auto;font-size:10px;padding:2px 8px;border-radius:4px}
+.status-fight{background:rgba(0,204,68,0.15);color:#00cc44}
+.status-magic{background:rgba(255,204,0,0.15);color:#ffcc00}
+.status-done{color:rgba(255,255,255,0.25)}
+
+/* Kanban */
+.kanban{display:flex;gap:14px;height:calc(100vh - 150px);min-height:400px}
+.kanban-col{flex:1;background:var(--bg2);border:2px solid rgba(255,215,0,0.15);border-radius:10px;display:flex;flex-direction:column;min-width:0}
+.kanban-col-header{padding:12px 14px;border-bottom:1px solid rgba(255,215,0,0.1);font-size:12px;color:var(--gold);display:flex;align-items:center;gap:8px;letter-spacing:1px}
+.kanban-col-header .count{background:rgba(255,215,0,0.12);border-radius:8px;padding:2px 8px;font-size:10px;color:var(--gold)}
+.kanban-cards{flex:1;padding:10px;overflow-y:auto;display:flex;flex-direction:column;gap:8px}
+.kanban-card{background:var(--win-bg);border:1px solid rgba(255,215,0,0.1);border-radius:8px;padding:10px;cursor:grab;transition:all .2s}
+.kanban-card:hover{border-color:var(--gold);transform:translateY(-2px);box-shadow:0 4px 12px rgba(0,0,0,0.3)}
+.kanban-card.dragging{opacity:.5;transform:rotate(2deg)}
+.kanban-card .card-title{font-size:11px;margin-bottom:6px;line-height:1.4}
+.kanban-card .card-footer{display:flex;justify-content:space-between;align-items:center}
+.kanban-card .card-assignee{font-size:16px}
+.kanban-card .card-tag{font-size:9px;padding:2px 6px;border-radius:3px}
+.tag-feature{background:rgba(255,215,0,0.12);color:var(--gold)}
+.tag-deploy{background:rgba(238,68,68,0.12);color:#ee4444}
+.tag-design{background:rgba(102,136,255,0.12);color:#6688ff}
+.tag-setup{background:rgba(68,204,136,0.12);color:#44cc88}
+.kanban-col.drag-over{background:rgba(255,215,0,0.03);border-color:var(--gold)}
+
+/* ===== CALENDAR ===== */
+.calendar-wrap{max-width:800px;margin:0 auto}
+.cal-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
+.cal-header h2{font-size:14px;color:var(--gold);letter-spacing:2px}
+.cal-nav{display:flex;gap:6px}
+.cal-nav button{background:var(--win-bg);border:2px solid var(--gold-dim);color:var(--gold);padding:6px 12px;border-radius:6px;cursor:pointer;font-family:'DotGothic16',monospace;font-size:12px;transition:all .2s}
+.cal-nav button:hover{background:rgba(255,215,0,0.1);box-shadow:0 0 8px var(--gold-glow)}
+.cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
+.cal-day-header{text-align:center;font-size:10px;color:var(--text-dim);padding:6px 4px}
+.cal-day{background:var(--bg2);border:1px solid rgba(255,215,0,0.05);border-radius:4px;padding:5px;min-height:72px;font-size:10px;transition:all .2s}
+.cal-day:hover{border-color:rgba(255,215,0,0.2)}
+.cal-day.today{border-color:var(--gold);box-shadow:0 0 10px var(--gold-glow)}
+.cal-day.other-month{opacity:.25}
+.cal-day .day-num{font-size:10px;color:var(--text-dim);margin-bottom:3px}
+.cal-day.today .day-num{color:var(--gold)}
+.cal-event{font-size:8px;padding:1px 4px;border-radius:2px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cal-event.hourly{background:rgba(0,255,136,0.12);color:#00cc44}
+.cal-event.daily{background:rgba(68,136,255,0.12);color:#4488ff}
+.cal-event.weekly{background:rgba(180,77,255,0.12);color:#b44dff}
+.cal-legend{display:flex;gap:16px;margin-top:12px;justify-content:center}
+.cal-legend span{display:flex;align-items:center;gap:5px;font-size:10px;color:var(--text-dim)}
+.cal-legend .dot{width:8px;height:8px;border-radius:2px}
+
+/* ===== MEMORY ===== */
+.memory-layout{display:flex;gap:16px;height:calc(100vh - 150px)}
+.memory-sidebar{width:220px;min-width:220px;display:flex;flex-direction:column;gap:6px;overflow-y:auto}
+.memory-file{background:var(--bg2);border:1px solid rgba(255,215,0,0.08);border-radius:6px;padding:10px;cursor:pointer;transition:all .2s;font-size:11px}
+.memory-file:hover{border-color:rgba(255,215,0,0.2)}
+.memory-file.active{border-color:var(--gold);background:rgba(255,215,0,0.04)}
+.memory-file .mem-date{font-size:10px;color:var(--gold)}
+.memory-file .mem-preview{color:var(--text-dim);margin-top:3px;font-size:10px;line-height:1.4}
+.memory-content{flex:1;background:var(--bg2);border:2px solid rgba(255,215,0,0.15);border-radius:10px;padding:16px;overflow-y:auto}
+.memory-content h3{font-size:12px;color:var(--gold);margin-bottom:14px;letter-spacing:1px}
+.mem-entry{border-left:2px solid var(--gold-dim);padding:6px 10px;margin-bottom:10px;font-size:11px;line-height:1.6}
+.mem-time{font-size:9px;color:var(--gold);margin-bottom:3px}
+.timeline-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--gold);box-shadow:0 0 5px var(--gold-glow);margin-right:6px;vertical-align:middle}
+
+/* ===== DOCUMENTS ===== */
+.doc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}
+.doc-card{transition:all .3s}
+.doc-card:hover{transform:translateY(-3px);box-shadow:0 6px 20px rgba(0,0,0,0.3)}
+.doc-card .doc-icon{font-size:28px;margin-bottom:8px}
+.doc-card h3{font-size:12px;color:var(--gold);margin-bottom:4px}
+.doc-card .doc-desc{font-size:11px;color:var(--text-dim);line-height:1.5;margin-bottom:10px}
+.doc-card .doc-meta{display:flex;justify-content:space-between;align-items:center;font-size:10px}
+.badge{padding:2px 8px;border-radius:6px;font-size:9px}
+.badge-live{background:rgba(0,204,68,0.12);color:#00cc44;border:1px solid rgba(0,204,68,0.25)}
+.badge-dev{background:rgba(68,136,255,0.12);color:#4488ff;border:1px solid rgba(68,136,255,0.25)}
+.badge-building{background:rgba(255,204,0,0.12);color:#ffcc00;border:1px solid rgba(255,204,0,0.25)}
+.badge-archived{background:rgba(255,255,255,0.04);color:var(--text-dim);border:1px solid rgba(255,255,255,0.08)}
+.doc-url{color:var(--text-dim)}
+
+/* ===== TEAM / NAKAMA SCREEN ===== */
+.team-section{margin-bottom:28px}
+.team-section-header{
+  display:flex;align-items:center;gap:12px;margin-bottom:16px;
+  padding:10px 16px;background:rgba(255,215,0,0.06);
+  border:2px solid var(--gold-dim);border-radius:8px;
+}
+.team-section-header .game-badge{
+  font-size:10px;padding:4px 10px;border-radius:6px;font-weight:bold;letter-spacing:1px;
+  background:rgba(255,215,0,0.15);color:var(--gold);border:1px solid var(--gold-dim);
+}
+.team-section-header .section-title{font-size:13px;color:var(--gold);letter-spacing:2px}
+.team-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px}
+.team-card{text-align:center;transition:all .3s;cursor:pointer;position:relative}
+.team-card:hover{transform:translateY(-3px);box-shadow:0 6px 20px rgba(0,0,0,0.3)}
+.team-avatar-wrap{
+  width:64px;height:76px;margin:0 auto 10px;
+  display:flex;align-items:center;justify-content:center;position:relative;
+  background:rgba(255,215,0,0.04);border:2px solid rgba(255,215,0,0.15);border-radius:10px;
+}
+.team-avatar-wrap .px-sprite{animation:charBounce 2.5s ease-in-out infinite}
+.status-dot{position:absolute;bottom:4px;right:4px;width:10px;height:10px;border-radius:50%;border:2px solid var(--bg2)}
+.status-active{background:#00cc44;box-shadow:0 0 6px #00cc44}
+.status-idle{background:#ffcc00;box-shadow:0 0 6px #ffcc00}
+.team-card h3{font-size:12px;color:var(--gold);margin-bottom:2px}
+.team-card .team-role{font-size:10px;color:var(--text-dim);margin-bottom:6px}
+.team-card .team-hpbar{display:flex;align-items:center;gap:4px;font-size:9px;margin-bottom:2px}
+.team-card .team-hpbar-label{width:16px;font-weight:bold}
+.team-card .team-hpbar-track{flex:1;height:5px;background:#1a1a2e;border-radius:2px;overflow:hidden}
+.team-card .team-hpbar-fill{height:100%;border-radius:1px}
+.team-card .team-hpbar-val{width:26px;text-align:right;color:var(--text-dim)}
+
+/* Hover popup */
+.team-popup{
+  display:none;position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);
+  background:var(--win-bg);border:2px solid var(--gold);border-radius:8px;padding:10px 14px;
+  z-index:100;width:180px;text-align:left;box-shadow:0 4px 20px rgba(0,0,0,0.7);
+  font-size:10px;white-space:nowrap;
+}
+.team-popup::after{content:'';position:absolute;top:100%;left:50%;transform:translateX(-50%);border:6px solid transparent;border-top-color:var(--gold)}
+.team-card:hover .team-popup{display:block}
+.team-popup .popup-title{color:var(--gold);font-size:11px;margin-bottom:6px;border-bottom:1px solid rgba(255,215,0,0.2);padding-bottom:4px}
+.team-popup .popup-stat{display:flex;justify-content:space-between;margin-bottom:3px}
+.team-popup .ps-l{color:var(--text-dim)}.team-popup .ps-v{color:var(--gold)}
+
+/* ===== BATTLE LOG ===== */
+.bottom-panels{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
+.panel-title{font-size:12px;color:var(--gold);margin-bottom:8px;letter-spacing:2px}
+.log-list{list-style:none;font-size:11px;line-height:1.9}
+.log-list li{padding-left:6px;border-left:2px solid transparent;transition:border-color .2s}
+.log-list li:hover{border-left-color:var(--gold)}
+.log-time{color:rgba(255,255,255,0.25);margin-right:6px;font-size:10px}
+
+/* ===== TORCH ===== */
+.torch{position:fixed;width:180px;height:180px;border-radius:50%;background:radial-gradient(circle,rgba(255,150,30,0.06),transparent 70%);pointer-events:none;z-index:0;animation:torchFlicker 3s ease-in-out infinite alternate}
+.torch-l{top:50px;left:-30px}.torch-r{top:50px;right:-30px}
+@keyframes torchFlicker{0%{opacity:.6;transform:scale(1)}50%{opacity:1;transform:scale(1.1)}100%{opacity:.7;transform:scale(.95)}}
+
+/* Counter animation */
+.count-up{display:inline-block}
+</style>
+</head>
+<body>
+<div id="scanlines"></div>
+<div class="torch torch-l"></div>
+<div class="torch torch-r"></div>
+
+<div class="app">
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="sidebar-logo">
+      <span class="logo-icon">🏰</span>
+      <div class="title">Mission Control</div>
+      <span class="sub">- ぼうけんのしょ -</span>
+    </div>
+    <div class="nav-item active" data-screen="office"><span class="cursor-arrow">▶</span><span class="icon">🏰</span><span>ぼうけん</span></div>
+    <div class="nav-item" data-screen="tasks"><span class="cursor-arrow">▶</span><span class="icon">📜</span><span>クエスト</span></div>
+    <div class="nav-item" data-screen="calendar"><span class="cursor-arrow">▶</span><span class="icon">📅</span><span>カレンダー</span></div>
+    <div class="nav-item" data-screen="memory"><span class="cursor-arrow">▶</span><span class="icon">📖</span><span>ぼうけんのきろく</span></div>
+    <div class="nav-item" data-screen="docs"><span class="cursor-arrow">▶</span><span class="icon">📦</span><span>どうぐ</span></div>
+    <div class="nav-item" data-screen="team"><span class="cursor-arrow">▶</span><span class="icon">⚔️</span><span>なかま</span></div>
+    <div class="sidebar-footer">OpenClaw AI Corp.<br>&copy; 2026 All Rights Reserved</div>
+  </aside>
+
+  <!-- Main -->
+  <main class="main">
+    <header class="main-header">
+      <h1 id="screen-title">🏰 ぼうけん</h1>
+      <div class="header-stats">
+        <span>⚔️ とうばつすう: <strong id="stat-done" class="count-up">0</strong></span>
+        <span>🕐 けいかじかん: <strong>14h 32m</strong></span>
+        <span>💾 さいしゅうセーブ: <strong>now</strong></span>
+      </div>
+    </header>
+    <div class="main-content">
+      <!-- Message Bar -->
+      <div class="msg-bar">
+        <div class="dq-win">
+          <span id="msgText"></span><span class="msg-cursor"></span>
+        </div>
+      </div>
+
+      <!-- Screen 1: Office -->
+      <div class="screen active" id="screen-office">
+        <div class="office-stats">
+          <div class="office-stat"><div class="dq-win"><span class="num count-up" data-target="5">0</span><span class="lbl">なかま</span></div></div>
+          <div class="office-stat"><div class="dq-win"><span class="num count-up" data-target="51">0</span><span class="lbl">とくぎ</span></div></div>
+          <div class="office-stat"><div class="dq-win"><span class="num count-up" data-target="128">0</span><span class="lbl">きょうのしょり</span></div></div>
+          <div class="office-stat"><div class="dq-win"><span class="num count-up" data-target="99">0</span><span class="lbl">せいこうりつ %</span></div></div>
+        </div>
+
+        <!-- Office room with throne and walking chars -->
+        <div class="office-room" id="office-room">
+          <!-- Throne center -->
+          <div class="throne-wrap">
+            <div class="throne-char" id="throne-char"></div>
+            <div class="throne-base">
+              <div class="throne-back"></div>
+            </div>
+            <div class="throne-label">👑 あざまる しゃちょう</div>
+          </div>
+          <!-- Walking characters -->
+          <div class="walk-char wc1" id="wc-bianca">
+            <div id="wc-bianca-sprite"></div>
+            <div class="walk-name">ビアンカ</div>
+            <div class="walk-bubble">どうがを　せいせいちゅう！</div>
+          </div>
+          <div class="walk-char wc2" id="wc-barbara">
+            <div id="wc-barbara-sprite"></div>
+            <div class="walk-name">バーバラ</div>
+            <div class="walk-bubble">LPを　じどうせいせい！</div>
+          </div>
+          <div class="walk-char wc3" id="wc-flora">
+            <div id="wc-flora-sprite"></div>
+            <div class="walk-name">フローラ</div>
+            <div class="walk-bubble">コードを　かいています！</div>
+          </div>
+          <div class="walk-char wc4" id="wc-terry">
+            <div id="wc-terry-sprite"></div>
+            <div class="walk-name">テリー</div>
+            <div class="walk-bubble">じょうほうを　あつめている！</div>
+          </div>
+        </div>
+
+        <div class="office-floor" id="office-floor"></div>
+        <div class="bottom-panels">
+          <div class="dq-win">
+            <div class="panel-title">📜 せんとうきろく</div>
+            <ul class="log-list" id="battle-log">
+              <li><span class="log-time">14:32</span>ビアンカは　どうがを　せいせいした！　EXP 120 かくとく！</li>
+              <li><span class="log-time">13:55</span>バーバラは　LPを　じどうせいせいした！　CVRが　5%あがった！</li>
+              <li><span class="log-time">13:20</span>フローラは　コードを　かいた！　Renderに　デプロイせいこう！</li>
+              <li><span class="log-time">12:45</span>テリーは　きょうごうサイトを　ちょうさした！　データしゅうしゅう！</li>
+              <li><span class="log-time">12:00</span>あざまるが　しじをだした！　ぶかたちよ　はたらけ！</li>
+              <li><span class="log-time">11:30</span>ビアンカは　レベルが　あがった！　Lv.99 になった！</li>
+            </ul>
+          </div>
+          <div class="dq-win">
+            <div class="panel-title">📋 きょうのクエスト</div>
+            <ul class="cmd-list" id="quest-list">
+              <li class="cmd-item" onclick="completeQuest(this)"><span class="cmd-arrow">▶</span><span class="cmd-assignee">⚔️</span><span>フロントエンドの　リファクタリング</span><span class="cmd-status status-fight">たたかう</span></li>
+              <li class="cmd-item" onclick="completeQuest(this)"><span class="cmd-arrow">▶</span><span class="cmd-assignee">🔮</span><span>AIモデルの　せいどけんしょう</span><span class="cmd-status status-fight">たたかう</span></li>
+              <li class="cmd-item" onclick="completeQuest(this)"><span class="cmd-arrow">▶</span><span class="cmd-assignee">💎</span><span>サーバーの　しはんきてんけん</span><span class="cmd-status status-magic">じゅもん</span></li>
+              <li class="cmd-item" onclick="completeQuest(this)"><span class="cmd-arrow">▶</span><span class="cmd-assignee">🗡️</span><span>ステージング　デプロイ</span><span class="cmd-status status-magic">じゅもん</span></li>
+              <li class="cmd-item"><span class="cmd-arrow">▶</span><span class="cmd-assignee">⚔️</span><span>ユニットテストの　ついか</span><span class="cmd-status status-done">とうばつずみ</span></li>
+              <li class="cmd-item"><span class="cmd-arrow">▶</span><span class="cmd-assignee">🔮</span><span>ドキュメントの　こうしん</span><span class="cmd-status status-done">とうばつずみ</span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <!-- Screen 2: Tasks -->
+      <div class="screen" id="screen-tasks">
+        <div class="kanban" id="kanban">
+          <div class="kanban-col" data-col="todo">
+            <div class="kanban-col-header">📌 みはっけん <span class="count" id="count-todo">0</span></div>
+            <div class="kanban-cards" id="col-todo"></div>
+          </div>
+          <div class="kanban-col" data-col="doing">
+            <div class="kanban-col-header">⚔️ たたかいちゅう <span class="count" id="count-doing">0</span></div>
+            <div class="kanban-cards" id="col-doing"></div>
+          </div>
+          <div class="kanban-col" data-col="done">
+            <div class="kanban-col-header">🏆 とうばつずみ <span class="count" id="count-done">0</span></div>
+            <div class="kanban-cards" id="col-done"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Screen 3: Calendar -->
+      <div class="screen" id="screen-calendar">
+        <div class="calendar-wrap">
+          <div class="cal-header">
+            <h2 id="cal-title">2026年 3月</h2>
+            <div class="cal-nav">
+              <button onclick="changeMonth(-1)">◀ もどる</button>
+              <button onclick="changeMonth(0)">こんげつ</button>
+              <button onclick="changeMonth(1)">すすむ ▶</button>
+            </div>
+          </div>
+          <div class="cal-grid" id="cal-grid"></div>
+          <div class="cal-legend">
+            <span><span class="dot" style="background:rgba(0,204,68,0.6)"></span>まいじ</span>
+            <span><span class="dot" style="background:rgba(68,136,255,0.6)"></span>まいにち</span>
+            <span><span class="dot" style="background:rgba(180,77,255,0.6)"></span>まいしゅう</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Screen 4: Memory -->
+      <div class="screen" id="screen-memory">
+        <div class="memory-layout">
+          <div class="memory-sidebar" id="memory-list"></div>
+          <div class="memory-content" id="memory-content">
+            <h3>📖 ぼうけんのきろくを　えらんでください</h3>
+          </div>
+        </div>
+      </div>
+
+      <!-- Screen 5: Documents -->
+      <div class="screen" id="screen-docs">
+        <div class="doc-grid" id="doc-grid"></div>
+      </div>
+
+      <!-- Screen 6: Team (Nakama) -->
+      <div class="screen" id="screen-team">
+        <div id="team-sections"></div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Party Panel (Right) -->
+  <div class="char-panel" id="char-panel">
+    <div class="party-header">⚔️ パーティ</div>
+    <!-- populated by JS -->
+  </div>
+</div>
+
+<script>
+// ==================== SPRITE ENGINE ====================
+const PX = 4; // pixels per pixel
+
+const BASE_PALETTE = {
+  '.': null,
+  's': '#fcc8a0', 'S': '#e8a878', 'e': '#331111',
+  'w': '#ffffff', 'W': '#cccccc', 'k': '#554433', 'K': '#332211', 'n': '#222222',
+  'g': '#888888', 'G': '#555555', 'o': '#cc6600', 'O': '#884400',
+  'y': '#ffee44', 'Y': '#ccaa00',
+  'r': '#dd2222', 'R': '#881111',
+  'b': '#2244cc', 'B': '#112288',
+  'p': '#9933cc', 'P': '#661199',
+  'q': '#44aa44', 'Q': '#226622',
+  't': '#886644', 'T': '#554422',
+};
+
+// Tokenise one row against a palette (greedily match longest keys first)
+function tokeniseRow(row, palette) {
+  // Build sorted keys (longest first for greedy match)
+  const keys = Object.keys(palette).sort((a,b) => b.length - a.length);
+  const tokens = [];
+  let i = 0;
+  while (i < row.length) {
+    let matched = false;
+    for (const k of keys) {
+      if (row.startsWith(k, i)) {
+        tokens.push(k);
+        i += k.length;
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) { tokens.push(row[i]); i++; } // unknown char — treat as transparent
+  }
+  return tokens;
+}
+
+function spriteToShadow(rows, palette, px) {
+  const shadows = [];
+  rows.forEach((row, y) => {
+    const tokens = tokeniseRow(row, palette);
+    tokens.forEach((tok, x) => {
+      const color = palette[tok];
+      if (color) shadows.push(`${x*px}px ${y*px}px 0 ${color}`);
+    });
+  });
+  return shadows.join(',');
+}
+
+function rowWidth(row, palette) {
+  return tokeniseRow(row, palette).length;
+}
+
+function makePalette(colors) {
+  return Object.assign({}, BASE_PALETTE, colors);
+}
+
+// Build a wrapper div containing a px-sprite
+function buildSpriteEl(rows, palette, px) {
+  px = px || PX;
+  const w = Math.max(...rows.map(r => rowWidth(r, palette)));
+  const h = rows.length;
+  const wrap = document.createElement('div');
+  wrap.style.cssText = `width:${w*px}px;height:${h*px}px;position:relative;display:inline-block;flex-shrink:0;`;
+  const inner = document.createElement('div');
+  inner.style.cssText = `width:${px}px;height:${px}px;background:transparent;position:relative;image-rendering:pixelated;display:inline-block;`;
+  inner.style.boxShadow = spriteToShadow(rows, palette, px);
+  wrap.appendChild(inner);
+  return wrap;
+}
+
+// ==================== CHARACTER DEFINITIONS ====================
+// Frame format: f1 = standing, f2tail = replacement for last 3 rows (legs)
+const CHARS = [
+  // ===== DQ1 =====
+  {
+    id:'yuusha', name:'ゆうしゃ', game:'DQ1', role:'ゆうしゃ', hp:255, maxHp:255, mp:180, maxMp:180,
+    atk:220, def:195, int:140, spd:185, lck:160, chr:170,
+    colors:{ A:'#ffd700', a:'#cca800', C:'#3355bb', c:'#223388', Z:'#cc2222', z:'#881111' },
+    f1:[
+      '...AaA...',
+      '..AAAAa..',
+      '..Assss..',
+      '..sesss..',
+      '...sss...',
+      '..ZCCzZ..',
+      '.sZCCCZs.',
+      '..ZCCCz..',
+      '...cCc...',
+      '..ss.ss..',
+      '..cc.cc..',
+      '..kk.kk..',
+    ],
+    f2tail:['.ss..ss..','.cc..cc..','.kk..kk..'],
+  },
+  // ===== DQ2 =====
+  {
+    id:'lore', name:'ローレシアの王子', game:'DQ2', role:'せんし', hp:240, maxHp:240, mp:60, maxMp:60,
+    atk:245, def:230, int:70, spd:160, lck:140, chr:155,
+    colors:{ C:'#2255cc', c:'#112299', M:'#884422', m:'#552211', H:'#cc9944', h:'#886622' },
+    f1:[
+      '..HHhH...',
+      '.HHHHH...',
+      '..sMMss..',
+      '..seses..',
+      '...sss...',
+      '..CCCcc..',
+      '.sCCCCcs.',
+      '..CCCCcc.',
+      '..cCCcc..',
+      '..ss.ss..',
+      '..cc.cc..',
+      '..kk.kk..',
+    ],
+    f2tail:['.ss..ss..','.cc..cc..','.kk..kk..'],
+  },
+  {
+    id:'samar', name:'サマルトリアの王子', game:'DQ2', role:'まほうつかい', hp:190, maxHp:190, mp:160, maxMp:160,
+    atk:160, def:150, int:210, spd:175, lck:155, chr:160,
+    colors:{ Q:'#44aa44', q:'#226622', M:'#884422', m:'#552211', H:'#ddbb66', h:'#aa8833' },
+    f1:[
+      '..HHhH...',
+      '.HHHHH...',
+      '..sMMss..',
+      '..sesSs..',
+      '...sss...',
+      '..QQQqq..',
+      '.sQQQQqs.',
+      '..QQQQqq.',
+      '..qQQqq..',
+      '..ss.ss..',
+      '..qq.qq..',
+      '..kk.kk..',
+    ],
+    f2tail:['.ss..ss..','.qq..qq..','.kk..kk..'],
+  },
+  {
+    id:'moon', name:'ムーンブルクの王女', game:'DQ2', role:'そうりょ', hp:170, maxHp:170, mp:220, maxMp:220,
+    atk:110, def:130, int:255, spd:165, lck:190, chr:240,
+    colors:{ Y:'#ffee88', y:'#ddcc44', W2:'#eeeeff', w2:'#ccccee', H:'#ffee88', Z:'#aaaaee' },
+    f1:[
+      '..YYYy...',
+      '.YYYYY...',
+      '..sYss...',
+      '..seses..',
+      '...sss...',
+      '..W2W2Z..',
+      '.sW2W2W2s',
+      '..W2W2w2.',
+      '..w2W2w2.',
+      '..ss.ss..',
+      '..W2.W2..',
+      '..kk.kk..',
+    ],
+    f2tail:['.ss..ss..','.W2..W2..','.kk..kk..'],
+  },
+  // ===== DQ4 =====
+  {
+    id:'alena', name:'アリーナ', game:'DQ4', role:'けんし', hp:220, maxHp:220, mp:40, maxMp:40,
+    atk:255, def:175, int:60, spd:240, lck:180, chr:200,
+    colors:{ R:'#dd2222', r2:'#881111', H:'#ff6644', h:'#cc3311', B2:'#cc8833', b2:'#996622' },
+    f1:[
+      '...ssS...',
+      '..RHhR...',
+      '..sHss...',
+      '..seSs...',
+      '...sss...',
+      '..RRRr2..',
+      '.sRRRRr2s',
+      '..RRRRr2.',
+      '..r2Rr2..',
+      '..ss.ss..',
+      '..R.R...',
+      '..kk.kk..',
+    ],
+    f2tail:['.ss..ss..','.R...R...','.kk..kk..'],
+  },
+  {
+    id:'minea', name:'ミネア', game:'DQ4', role:'うらないし', hp:155, maxHp:155, mp:255, maxMp:255,
+    atk:95, def:120, int:255, spd:160, lck:255, chr:210,
+    colors:{ Q:'#44bb44', q:'#226622', H:'#aaddaa', h:'#88bb88', X:'#ffcc44', x:'#cc9922' },
+    f1:[
+      '..QQqQ...',
+      '.QQQQQ...',
+      '..sHss...',
+      '..seses..',
+      '...sss...',
+      '..QQQqQ..',
+      '.sQQQQqs.',
+      '..QQQQq..',
+      '..qQQqq..',
+      '..ss.ss..',
+      '..qq.qq..',
+      '..kk.kk..',
+    ],
+    f2tail:['.ss..ss..','.qq..qq..','.kk..kk..'],
+  },
+  {
+    id:'manya', name:'マーニャ', game:'DQ4', role:'おどりこ', hp:165, maxHp:165, mp:245, maxMp:245,
+    atk:130, def:115, int:245, spd:195, lck:210, chr:255,
+    colors:{ P:'#9933cc', p2:'#661199', R:'#ee2233', r2:'#991122', H:'#dd44cc', h:'#aa2299' },
+    f1:[
+      '..PHhP...',
+      '.PHHPP...',
+      '..sPss...',
+      '..seses..',
+      '...sss...',
+      '..RRRr2..',
+      '.sRRRRr2s',
+      '..RRRRr2.',
+      '..r2Rr2..',
+      '..ss.ss..',
+      '..R.R...',
+      '..kk.kk..',
+    ],
+    f2tail:['.ss..ss..','.R...R...','.kk..kk..'],
+  },
+  {
+    id:'torneko', name:'トルネコ', game:'DQ4', role:'しょうにん', hp:255, maxHp:255, mp:20, maxMp:20,
+    atk:185, def:200, int:80, spd:120, lck:160, chr:180, wide:true,
+    colors:{ B2:'#884400', b2:'#552200', H:'#cc8833', h:'#886622', C2:'#cc7722', c2:'#884411' },
+    f1:[
+      '..HHhHH..',
+      '.HHHHHHH.',
+      '.sHHHHss.',
+      '.sseSss..',
+      '..sssss..',
+      '.B2B2B2b2.',
+      'sB2B2B2B2s',
+      '.B2B2B2b2.',
+      '.b2B2B2b2.',
+      '.ss.sss..',
+      '.B2..B2..',
+      '.kk..kk..',
+      '.kk..kk..',
+      '.kk..kk..',
+    ],
+    f2tail:['.B2..B2..','.kk..kk..','.kk..kk..'],
+  },
+  // ===== DQ5 =====
+  {
+    id:'bianca', name:'ビアンカ', game:'DQ5', role:'どうがせいせい', hp:460, maxHp:500, mp:225, maxMp:300,
+    atk:155, def:168, int:190, spd:175, lck:210, chr:245,
+    colors:{ Y:'#ffee44', y:'#ddcc22', W2:'#fffff0', w2:'#eeeecc', R2:'#dd3333', r2:'#992222' },
+    f1:[
+      '..YYyY...',
+      '.YYYYY...',
+      '..sYss...',
+      '..seses..',
+      '...sss...',
+      '..W2W2R2.',
+      '.sW2W2W2s',
+      '..W2W2w2.',
+      '..w2W2w2.',
+      '..ss.ss..',
+      '..W2.W2..',
+      '..kk.kk..',
+    ],
+    f2tail:['.ss..ss..','.W2..W2..','.kk..kk..'],
+  },
+  {
+    id:'flora', name:'フローラ', game:'DQ5', role:'かいはつ', hp:420, maxHp:420, mp:325, maxMp:500,
+    atk:100, def:220, int:280, spd:170, lck:250, chr:260,
+    colors:{ P:'#9966dd', p2:'#663399', C:'#3388cc', c2:'#224488', H:'#ddbbee', h:'#bb99cc' },
+    f1:[
+      '..PHhP...',
+      '.PHHPP...',
+      '..sPss...',
+      '..seses..',
+      '...sss...',
+      '..CCCc2..',
+      '.sCCCCc2s',
+      '..CCCCc2.',
+      '..c2Cc2..',
+      '..ss.ss..',
+      '..C.C...',
+      '..kk.kk..',
+    ],
+    f2tail:['.ss..ss..','.C...C...','.kk..kk..'],
+  },
+  {
+    id:'papas', name:'パパス', game:'DQ5', role:'たいしょう', hp:600, maxHp:600, mp:80, maxMp:80,
+    atk:280, def:255, int:100, spd:155, lck:140, chr:190, wide:true,
+    colors:{ P:'#9922cc', p2:'#661199', M:'#775533', m:'#553322', H:'#aa7744', h:'#775522' },
+    f1:[
+      '..HHhHH..',
+      '.HHHHHHH.',
+      '.sMHHss..',
+      '.sseSss..',
+      '..sssss..',
+      '.PPPPp2p2',
+      'sPPPPPPp2',
+      '.PPPPPp2.',
+      '.p2PPp2..',
+      '.ss.sss..',
+      '.P...P...',
+      '.kk..kk..',
+      '.kk..kk..',
+      '.kk..kk..',
+    ],
+    f2tail:['.P...P...','.kk..kk..','.kk..kk..'],
+  },
+  // ===== DQ6 =====
+  {
+    id:'barbara', name:'バーバラ', game:'DQ6', role:'まほうつかい', hp:280, maxHp:360, mp:440, maxMp:500,
+    atk:120, def:140, int:310, spd:195, lck:200, chr:185,
+    colors:{ T2:'#44ccbb', t2:'#228877', O2:'#ee7722', o2:'#bb4411', H:'#33ddcc', h:'#22aa99' },
+    f1:[
+      '..T2hH...',
+      '.T2T2H...',
+      '..sT2ss..',
+      '..seses..',
+      '...sss...',
+      '..O2O2o2.',
+      '.sO2O2O2s',
+      '..O2O2o2.',
+      '..o2O2o2.',
+      '..ss.ss..',
+      '..O2.O2..',
+      '..kk.kk..',
+    ],
+    f2tail:['.ss..ss..','.O2..O2..','.kk..kk..'],
+  },
+  {
+    id:'terry', name:'テリー', game:'DQ6', role:'ちょうさ', hp:510, maxHp:600, mp:80, maxMp:200,
+    atk:320, def:280, int:90, spd:240, lck:150, chr:175,
+    colors:{ C:'#1155ee', c2:'#0033aa', H:'#2266ff', h:'#1144cc', X:'#55aaff', x:'#2277cc' },
+    f1:[
+      '..HHhH...',
+      '.HHHHH...',
+      '..sHss...',
+      '..seses..',
+      '...sss...',
+      '..CCCc2..',
+      '.sCCCCc2s',
+      '..CCCCc2.',
+      '..c2Cc2..',
+      '..ss.ss..',
+      '..C.C...',
+      '..kk.kk..',
+    ],
+    f2tail:['.ss..ss..','.C...C...','.kk..kk..'],
+  },
+  {
+    id:'hassan', name:'ハッサン', game:'DQ6', role:'もんし', hp:550, maxHp:550, mp:30, maxMp:30,
+    atk:300, def:270, int:50, spd:170, lck:120, chr:140, wide:true,
+    colors:{ G2:'#556633', g2:'#334422', M:'#885522', m:'#553311', H2:'#222222', h2:'#111111' },
+    f1:[
+      '.H2H2H2H2.',
+      'H2H2H2H2H2',
+      '.sMH2ss...',
+      '.sseSss..',
+      '..sssss..',
+      '.G2G2G2g2.',
+      'sG2G2G2G2s',
+      '.G2G2G2g2.',
+      '.g2G2G2g2.',
+      '.ss.sss..',
+      '.G2..G2..',
+      '.kk..kk..',
+      '.kk..kk..',
+      '.kk..kk..',
+    ],
+    f2tail:['.G2..G2..','.kk..kk..','.kk..kk..'],
+  },
+  // ===== DQ7 =====
+  {
+    id:'maribel', name:'マリベル', game:'DQ7', role:'まほうつかい', hp:180, maxHp:180, mp:210, maxMp:210,
+    atk:130, def:140, int:230, spd:185, lck:195, chr:220,
+    colors:{ O2:'#ff7733', o2:'#cc4411', R:'#ee2233', r2:'#991122', H:'#ff9955', h:'#cc6633' },
+    f1:[
+      '..O2hO2..',
+      '.O2O2O2..',
+      '..sO2ss..',
+      '..seSs...',
+      '...sss...',
+      '..RRRr2..',
+      '.sRRRRr2s',
+      '..RRRRr2.',
+      '..r2Rr2..',
+      '..ss.ss..',
+      '..R.R...',
+      '..kk.kk..',
+    ],
+    f2tail:['.ss..ss..','.R...R...','.kk..kk..'],
+  },
+  {
+    id:'gabo', name:'ガボ', game:'DQ7', role:'せんし', hp:200, maxHp:200, mp:50, maxMp:50,
+    atk:210, def:180, int:70, spd:220, lck:160, chr:130,
+    colors:{ G3:'#888888', g3:'#555555', T3:'#886644', t3:'#553322', H3:'#aaaaaa', h3:'#777777' },
+    f1:[
+      '..G3g3G3.',
+      '.G3G3G3..',
+      '..sG3ss..',
+      '..seSs...',
+      '...sss...',
+      '..T3T3t3.',
+      '.sT3T3T3s',
+      '..T3T3t3.',
+      '..t3T3t3.',
+      '..ss.ss..',
+      '..T3.T3..',
+      '..kk.kk..',
+    ],
+    f2tail:['.ss..ss..','.T3..T3..','.kk..kk..'],
+  },
+  // ===== DQ8 =====
+  {
+    id:'jessica', name:'ゼシカ', game:'DQ8', role:'まほうつかい', hp:190, maxHp:190, mp:230, maxMp:230,
+    atk:140, def:130, int:260, spd:195, lck:205, chr:255,
+    colors:{ R3:'#dd2233', r3:'#991122', T3:'#884422', t3:'#552211', H3:'#cc6644', h3:'#993322' },
+    f1:[
+      '..T3hT3..',
+      '.T3T3T3..',
+      '..sT3ss..',
+      '..seSs...',
+      '...sss...',
+      '..R3R3r3.',
+      '.sR3R3R3s',
+      '..R3R3r3.',
+      '..r3R3r3.',
+      '..ss.ss..',
+      '..R3.R3..',
+      '..kk.kk..',
+    ],
+    f2tail:['.ss..ss..','.R3..R3..','.kk..kk..'],
+  },
+  {
+    id:'yangus', name:'ヤンガス', game:'DQ8', role:'せんし', hp:520, maxHp:520, mp:30, maxMp:30,
+    atk:290, def:255, int:40, spd:130, lck:130, chr:120, wide:true,
+    colors:{ T3:'#884422', t3:'#552211', N3:'#333322', n3:'#111111', H3:'#996633', h3:'#664422' },
+    f1:[
+      '.N3N3N3N3.',
+      'N3N3N3N3N3',
+      '.sN3N3ss..',
+      '.sssSss..',
+      '..sssss..',
+      '.T3T3T3t3.',
+      'sT3T3T3T3s',
+      '.T3T3T3t3.',
+      '.t3T3T3t3.',
+      '.ss.sss..',
+      '.T3..T3..',
+      '.kk..kk..',
+      '.kk..kk..',
+      '.kk..kk..',
+    ],
+    f2tail:['.T3..T3..','.kk..kk..','.kk..kk..'],
+  },
+  // ===== DQ11 =====
+  {
+    id:'camus', name:'カミュ', game:'DQ11', role:'けんし', hp:230, maxHp:230, mp:120, maxMp:120,
+    atk:235, def:210, int:130, spd:250, lck:170, chr:195,
+    colors:{ C4:'#1166ee', c4:'#0033aa', H4:'#2277ff', h4:'#0044cc', N4:'#111122', n4:'#000011' },
+    f1:[
+      '..H4h4H4.',
+      '.H4H4H4..',
+      '..sH4ss..',
+      '..seSs...',
+      '...sss...',
+      '..N4C4c4.',
+      '.sN4C4C4s',
+      '..N4C4c4.',
+      '..c4C4c4.',
+      '..ss.ss..',
+      '..N4.N4..',
+      '..kk.kk..',
+    ],
+    f2tail:['.ss..ss..','.N4..N4..','.kk..kk..'],
+  },
+  {
+    id:'veronica', name:'ベロニカ', game:'DQ11', role:'まほうつかい', hp:160, maxHp:160, mp:255, maxMp:255,
+    atk:90, def:110, int:310, spd:170, lck:190, chr:215,
+    colors:{ Y4:'#ffee44', y4:'#ddcc22', R4:'#ee2233', r4:'#991122', H4:'#dd2244', h4:'#991133' },
+    f1:[
+      '..Y4y4Y4.',
+      '.Y4Y4Y4..',
+      '..sY4ss..',
+      '..seSs...',
+      '...sss...',
+      '..R4R4r4.',
+      '.sR4H4R4s',
+      '..R4R4r4.',
+      '..r4R4r4.',
+      '..ss.ss..',
+      '..R4.R4..',
+      '..kk.kk..',
+    ],
+    f2tail:['.ss..ss..','.R4..R4..','.kk..kk..'],
+  },
+  {
+    id:'senya', name:'セーニャ', game:'DQ11', role:'そうりょ', hp:195, maxHp:195, mp:240, maxMp:240,
+    atk:105, def:160, int:270, spd:155, lck:200, chr:250,
+    colors:{ Y5:'#ffffcc', y5:'#ddddaa', W5:'#eeeeff', w5:'#ccccee', B5:'#aabbdd', b5:'#8899bb' },
+    f1:[
+      '..Y5y5Y5.',
+      '.Y5Y5Y5..',
+      '..sY5ss..',
+      '..seSs...',
+      '...sss...',
+      '..W5W5B5.',
+      '.sW5W5W5s',
+      '..W5W5w5.',
+      '..w5W5w5.',
+      '..ss.ss..',
+      '..W5.W5..',
+      '..kk.kk..',
+    ],
+    f2tail:['.ss..ss..','.W5..W5..','.kk..kk..'],
+  },
+  {
+    id:'martina', name:'マルティナ', game:'DQ11', role:'けんし', hp:250, maxHp:250, mp:100, maxMp:100,
+    atk:245, def:225, int:120, spd:235, lck:180, chr:240,
+    colors:{ P5:'#7722aa', p5:'#441177', D5:'#aa44cc', d5:'#772299', H5:'#cc66ee', h5:'#993399' },
+    f1:[
+      '..H5h5H5.',
+      '.H5H5H5..',
+      '..sH5ss..',
+      '..seSs...',
+      '...sss...',
+      '..P5P5p5.',
+      '.sP5D5P5s',
+      '..P5P5p5.',
+      '..p5P5p5.',
+      '..ss.ss..',
+      '..P5.P5..',
+      '..kk.kk..',
+    ],
+    f2tail:['.ss..ss..','.P5..P5..','.kk..kk..'],
+  },
+  // ===== BOSS =====
+  {
+    id:'azamaru', name:'あざまる', game:'Boss', role:'しゃちょう', hp:999, maxHp:999, mp:999, maxMp:999,
+    atk:300, def:280, int:280, spd:200, lck:255, chr:255,
+    colors:{ A6:'#8b4a22', a6:'#5a2d0c', C6:'#2255cc', c6:'#113388', G6:'#ffd700', g6:'#cca800' },
+    f1:[
+      '..A6a6A6.',
+      '.A6A6A6..',
+      '..sA6ss..',
+      '..seSs...',
+      '...sss...',
+      '..C6C6c6.',
+      '.sG6C6G6s',
+      '..C6C6c6.',
+      '..c6C6c6.',
+      '..ss.ss..',
+      '..C6.C6..',
+      '..kk.kk..',
+    ],
+    f2tail:['.ss..ss..','.C6..C6..','.kk..kk..'],
+  },
+];
+
+// Build lookup map
+const CHAR_MAP = {};
+CHARS.forEach(c => { CHAR_MAP[c.id] = c; });
+
+// Get full frame rows
+function getFrame(ch, frame2) {
+  if (!frame2) return ch.f1;
+  const rows = [...ch.f1];
+  const tail = ch.f2tail;
+  for (let i = 0; i < tail.length; i++) {
+    rows[rows.length - tail.length + i] = tail[i];
+  }
+  return rows;
+}
+
+// Create a sprite DOM element for a character
+function createCharSprite(charId, px, frame2) {
+  px = px || PX;
+  const ch = CHAR_MAP[charId];
+  if (!ch) return document.createElement('div');
+  const palette = makePalette(ch.colors);
+  const rows = getFrame(ch, frame2 || false);
+  return buildSpriteEl(rows, palette, px);
+}
+
+// Walking animation toggle
+const walkFrames = {};
+function startWalkAnim(charId, containerEl, px) {
+  px = px || PX;
+  let f2 = false;
+  function render() {
+    containerEl.innerHTML = '';
+    const sp = createCharSprite(charId, px, f2);
+    containerEl.appendChild(sp);
+    f2 = !f2;
+  }
+  render();
+  const tid = setInterval(render, 500);
+  walkFrames[charId] = tid;
+  return tid;
+}
+
+// ==================== DATA ====================
+const agents = [
+  { id:'bianca', name:'ビアンカ', color:'#ffffd0', role:'どうがせいせい / AI動画', level:99,
+    hp:[460,500], mp:[225,300], exp:60,
+    atk:155, def:168, int:190, spd:175, lck:210, chr:245,
+    speech:'ビアンカは　どうがを　せいせいしている！\n「Remotionで　アニメーションを　つくっています」',
+    screens:['AI動画を　せいせいちゅう…','Remotionで　アニメーションちゅう…','じまくを　せいせいちゅう…','どうがを　エンコードちゅう…'] },
+  { id:'barbara', name:'バーバラ', color:'#88aaff', role:'マーケティング / コンテンツ', level:95,
+    hp:[280,360], mp:[440,500], exp:35,
+    atk:120, def:140, int:310, spd:195, lck:200, chr:185,
+    speech:'バーバラは　LPを　じどうせいせいしている！\n「こうこくコピーを　かんがえています」',
+    screens:['LPを　せいせいちゅう…','コピーライティングちゅう…','SNSとうこうを　さくせいちゅう…','こうこくを　ぶんせきちゅう…'] },
+  { id:'flora', name:'フローラ', color:'#66ddaa', role:'かいはつ / コーディング', level:92,
+    hp:[420,420], mp:[325,500], exp:80,
+    atk:100, def:220, int:280, spd:170, lck:250, chr:260,
+    speech:'フローラは　コードを　かいています！\n「Renderに　デプロイちゅう！」',
+    screens:['コードを　かいています…','GitHubに　プッシュちゅう…','Renderに　デプロイちゅう…','テストを　じっこうちゅう…'] },
+  { id:'terry', name:'テリー', color:'#ff6666', role:'ちょうさ / スクレイピング', level:97,
+    hp:[510,600], mp:[80,200], exp:45,
+    atk:320, def:280, int:90, spd:240, lck:150, chr:175,
+    speech:'テリーは　じょうほうを　あつめている！\n「ライバルサイトを　しらべています」',
+    screens:['Webスクレイピングちゅう…','きょうごうを　ちょうさちゅう…','データを　しゅうしゅうちゅう…','レポートを　さくせいちゅう…'] },
+];
+
+const tasks = [
+  { id:'t1', title:'サイト丸パクリくんの　UI改善', col:'done', assignee:0, tag:'feature', tagLabel:'とくぎ' },
+  { id:'t2', title:'Renderへの　デプロイ', col:'done', assignee:3, tag:'deploy', tagLabel:'デプロイ' },
+  { id:'t3', title:'Xアカウント　じどうかの　せっけい', col:'doing', assignee:1, tag:'design', tagLabel:'さくせん' },
+  { id:'t4', title:'スキル51この　インストール', col:'done', assignee:0, tag:'setup', tagLabel:'そうび' },
+  { id:'t5', title:'Mission Control　こうちく', col:'doing', assignee:0, tag:'feature', tagLabel:'とくぎ' },
+  { id:'t6', title:'かんし　ダッシュボード　せっけい', col:'todo', assignee:2, tag:'design', tagLabel:'さくせん' },
+  { id:'t7', title:'APIにんしょうの　じっそう', col:'todo', assignee:0, tag:'feature', tagLabel:'とくぎ' },
+  { id:'t8', title:'しゅうじ　レポート　じどうか', col:'doing', assignee:1, tag:'setup', tagLabel:'そうび' },
+];
+
+const memories = [
+  { date:'2026-03-13', label:'きょう', entries:[
+    { time:'09:00', text:'Mission Control プロジェクトを　かいし。たんいつファイルHTML　こうせいで　すすめる　ほうしんを　けってい。' },
+    { time:'10:30', text:'ドラクエふうUIの　デザインシステムを　かくりつ。DotGothic16 フォントを　さいよう。' },
+    { time:'12:00', text:'タスクボードの　ドラッグ＆ドロップきのうを　じっそうかんりょう。' },
+    { time:'14:00', text:'ドラクエふうの　キャラクター　アニメーションを　ついか。なかまたちが　いきいきと　うごく！' },
+    { time:'16:00', text:'カレンダーがめんと　メモリーがめんを　じっそうちゅう。cronジョブの　かしかも　けんとう。' },
+  ]},
+  { date:'2026-03-12', label:'きのう', entries:[
+    { time:'09:00', text:'site-copy プロジェクトの　UIかいぜんを　かんりょう。Renderへの　デプロイも　せいこう。' },
+    { time:'13:00', text:'スキル51この　インストールを　かんりょう。Claude Code　かんきょうの　かくちょうが　おおはばに　すすんだ。' },
+    { time:'17:00', text:'Xアカウント　じどうかの　せっけいを　かいし。OAuth2にんしょうフローの　ちょうさちゅう。' },
+  ]},
+  { date:'2026-03-11', label:'3/11', entries:[
+    { time:'10:00', text:'wordpressdemo の　ローカルかんきょう　こうちく。localhost:3002 で　どうさかくにん　かんりょう。' },
+    { time:'15:00', text:'ぼうけんしゃチーム　こうせいを　けってい。あざまる、ビアンカ、バーバラ、フローラ、テリーの　5にんパーティ。' },
+  ]},
+  { date:'2026-03-10', label:'3/10', entries:[
+    { time:'09:00', text:'OpenClaw プロジェクト　ぜんたいの　アーキテクチャせっけいを　かいし。' },
+    { time:'14:00', text:'Render の　アカウントセットアップと　デプロイパイプラインの　こうちく。' },
+  ]},
+];
+
+const docs = [
+  { name:'site-copy', desc:'AIコード道場 - Webサイト', url:'Render Live', icon:'🌐', badge:'live', badgeLabel:'うんよう' },
+  { name:'wordpressdemo', desc:'WordPress デモかんきょう', url:'localhost:3002', icon:'📝', badge:'dev', badgeLabel:'かいはつ' },
+  { name:'mission-control', desc:'ダッシュボード　かんりがめん', url:'こうちくちゅう', icon:'🏰', badge:'building', badgeLabel:'こうちく' },
+  { name:'openclaw-core', desc:'OpenClaw コアエンジン', url:'private repo', icon:'⚙️', badge:'dev', badgeLabel:'かいはつ' },
+  { name:'skill-library', desc:'スキルライブラリ (51こ)', url:'internal', icon:'📚', badge:'live', badgeLabel:'うんよう' },
+  { name:'legacy-docs', desc:'きゅうドキュメント', url:'archived', icon:'🗄️', badge:'archived', badgeLabel:'ふういん' },
+];
+
+// Team groups
+const TEAM_GROUPS = [
+  { game:'DQ1', title:'DQ1のなかまたち', ids:['yuusha'] },
+  { game:'DQ2', title:'DQ2のなかまたち', ids:['lore','samar','moon'] },
+  { game:'DQ4', title:'DQ4のなかまたち', ids:['alena','minea','manya','torneko'] },
+  { game:'DQ5', title:'DQ5のなかまたち', ids:['bianca','flora','papas'] },
+  { game:'DQ6', title:'DQ6のなかまたち', ids:['barbara','terry','hassan'] },
+  { game:'DQ7', title:'DQ7のなかまたち', ids:['maribel','gabo'] },
+  { game:'DQ8', title:'DQ8のなかまたち', ids:['jessica','yangus'] },
+  { game:'DQ11', title:'DQ11のなかまたち', ids:['camus','veronica','senya','martina'] },
+  { game:'Boss', title:'ぼす', ids:['azamaru'] },
+];
+
+// ==================== NAVIGATION ====================
+const titles = {
+  office:'🏰 ぼうけん', tasks:'📜 クエスト', calendar:'📅 カレンダー',
+  memory:'📖 ぼうけんのきろく', docs:'📦 どうぐ', team:'⚔️ なかま'
+};
+document.querySelectorAll('.nav-item').forEach(item => {
+  item.addEventListener('click', () => {
+    document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+    item.classList.add('active');
+    const s = item.dataset.screen;
+    document.querySelectorAll('.screen').forEach(sc => sc.classList.remove('active'));
+    document.getElementById('screen-' + s).classList.add('active');
+    document.getElementById('screen-title').textContent = titles[s];
+  });
+});
+
+// ==================== TYPEWRITER ====================
+const messages = [
+  'あざまるが　しじをだした！　ぶかたちよ　はたらけ！',
+  'ビアンカは　どうがを　せいせいしている！',
+  'バーバラは　LPを　じどうせいせいしている！',
+  'フローラは　コードを　かいています！',
+  'テリーは　じょうほうを　あつめている！',
+  'きょうも　いちにち　がんばろう！',
+  'なんと　バグが　あらわれた！',
+  'ビアンカは　Remotionで　アニメーションを　つくっている！',
+  'バーバラは　こうこくコピーを　かんがえています！',
+  'テリーは　ライバルサイトを　しらべています！',
+  'フローラは　Renderに　デプロイちゅう！',
+];
+let msgIdx = 0;
+const msgEl = document.getElementById('msgText');
+function typeMessage(text) {
+  msgEl.textContent = '';
+  let i = 0;
+  function next() {
+    if (i < text.length) { msgEl.textContent += text[i]; i++; setTimeout(next, 40); }
+  }
+  next();
+}
+function cycleMessages() { typeMessage(messages[msgIdx]); msgIdx = (msgIdx + 1) % messages.length; }
+cycleMessages();
+setInterval(cycleMessages, 6000);
+
+// ==================== COUNT UP ====================
+function animateCountUp() {
+  document.querySelectorAll('.count-up[data-target]').forEach(el => {
+    const target = parseInt(el.dataset.target);
+    let current = 0;
+    const step = Math.max(1, Math.floor(target / 30));
+    const interval = setInterval(() => {
+      current += step;
+      if (current >= target) { current = target; clearInterval(interval); }
+      el.textContent = current;
+    }, 40);
+  });
+  let doneCount = 0;
+  const doneTarget = tasks.filter(t => t.col === 'done').length;
+  const doneEl = document.getElementById('stat-done');
+  const di = setInterval(() => { doneCount++; doneEl.textContent = doneCount; if (doneCount >= doneTarget) clearInterval(di); }, 200);
+}
+
+// ==================== PARTY PANEL ====================
+function renderPartyPanel() {
+  const panel = document.getElementById('char-panel');
+  panel.innerHTML = '<div class="party-header">⚔️ パーティ</div>';
+
+  // azamaru
+  const azDef = CHAR_MAP['azamaru'];
+  const azRow = buildPartyMember('azamaru', 'あざまる', '👑 Lv.100 しゃちょう', 999, 999, 999, 999, 'cond-fight', 'しき', '#ffd700', 3);
+  panel.appendChild(azRow);
+
+  const partyList = [
+    { id:'bianca', name:'ビアンカ', lv:'Lv.99 どうがせいせい', hp:460, maxHp:500, mp:225, maxMp:300, cond:'cond-fight', condLabel:'どうがせいせい', color:'#ffffd0' },
+    { id:'barbara', name:'バーバラ', lv:'Lv.95 マーケティング', hp:280, maxHp:360, mp:440, maxMp:500, cond:'cond-magic', condLabel:'マーケ', color:'#88aaff' },
+    { id:'flora', name:'フローラ', lv:'Lv.92 かいはつ', hp:420, maxHp:420, mp:325, maxMp:500, cond:'cond-heal', condLabel:'コーディング', color:'#66ddaa' },
+    { id:'terry', name:'テリー', lv:'Lv.97 ちょうさ', hp:510, maxHp:600, mp:80, maxMp:200, cond:'cond-deploy', condLabel:'ちょうさ', color:'#ff6666' },
+  ];
+  partyList.forEach((p, i) => {
+    const row = buildPartyMember(p.id, p.name, p.lv, p.hp, p.maxHp, p.mp, p.maxMp, p.cond, p.condLabel, p.color, 3);
+    // stagger bounce
+    const sp = row.querySelector('.party-sprite-px');
+    if (sp) sp.style.animationDelay = (i * 0.3 + 0.3) + 's';
+    panel.appendChild(row);
+  });
+}
+
+function buildPartyMember(charId, name, lvText, hp, maxHp, mp, maxMp, condClass, condLabel, color, px) {
+  const div = document.createElement('div');
+  div.className = 'party-member';
+  div.id = 'pm-' + charId;
+
+  const spriteWrap = document.createElement('div');
+  spriteWrap.className = 'party-sprite-wrap';
+  const innerWrap = document.createElement('div');
+  innerWrap.style.cssText = 'animation:charBounce 2.5s ease-in-out infinite;';
+  const sp = createCharSprite(charId, px || 3);
+  innerWrap.appendChild(sp);
+  spriteWrap.appendChild(innerWrap);
+
+  const hpPct = Math.round(hp / maxHp * 100);
+  const mpPct = Math.round(mp / maxMp * 100);
+  div.innerHTML = `
+    <div class="party-info">
+      <div class="party-name" style="color:${color}">${name}</div>
+      <div class="party-lv">${lvText}</div>
+      <div class="party-bars">
+        <div class="mini-bar"><span class="mini-bar-label" style="color:var(--hp)">HP</span><div class="mini-bar-track"><div class="mini-bar-fill fill-hp" style="width:${hpPct}%"></div></div><span class="mini-bar-val">${hp}</span></div>
+        <div class="mini-bar"><span class="mini-bar-label" style="color:var(--mp)">MP</span><div class="mini-bar-track"><div class="mini-bar-fill fill-mp" style="width:${mpPct}%"></div></div><span class="mini-bar-val">${mp}</span></div>
+      </div>
+    </div>
+    <span class="party-condition ${condClass}">${condLabel}</span>
+  `;
+  div.insertBefore(spriteWrap, div.firstChild);
+  return div;
+}
+
+// ==================== OFFICE SCREEN ====================
+function renderOffice() {
+  // Throne character (azamaru, larger)
+  const throneEl = document.getElementById('throne-char');
+  const azSp = createCharSprite('azamaru', 5);
+  throneEl.appendChild(azSp);
+
+  // Walking chars
+  startWalkAnim('bianca', document.getElementById('wc-bianca-sprite'), 3);
+  startWalkAnim('barbara', document.getElementById('wc-barbara-sprite'), 3);
+  startWalkAnim('flora', document.getElementById('wc-flora-sprite'), 3);
+  startWalkAnim('terry', document.getElementById('wc-terry-sprite'), 3);
+
+  // Desk units
+  const floor = document.getElementById('office-floor');
+  floor.innerHTML = '';
+  agents.forEach((a, i) => {
+    const div = document.createElement('div');
+    div.className = 'desk-unit';
+    div.innerHTML = `
+      <div class="dq-win" style="position:relative;overflow:visible">
+        <div class="sparkle-zone" id="sparkle-${i}"></div>
+        <div class="levelup-tag">✨ Level UP!</div>
+        <div class="desk-header">
+          <div class="desk-avatar" id="desk-avatar-${i}"></div>
+          <div>
+            <div class="desk-name" style="color:${a.color}">${a.name}</div>
+            <div class="desk-role">${a.role}</div>
+            <div class="desk-level">Lv. ${a.level}</div>
+          </div>
+        </div>
+        <div class="desk-bars">
+          <div class="bar-row"><span class="bar-label" style="color:var(--hp)">HP</span><div class="bar-track"><div class="bar-fill bar-hp" style="width:${a.hp[0]/a.hp[1]*100}%"></div></div><span class="bar-val">${a.hp[0]} / ${a.hp[1]}</span></div>
+          <div class="bar-row"><span class="bar-label" style="color:var(--mp)">MP</span><div class="bar-track"><div class="bar-fill bar-mp" style="width:${a.mp[0]/a.mp[1]*100}%"></div></div><span class="bar-val">${a.mp[0]} / ${a.mp[1]}</span></div>
+          <div class="bar-row"><span class="bar-label" style="color:var(--exp)">EXP</span><div class="bar-track"><div class="bar-fill bar-exp" style="width:${a.exp}%"></div></div><span class="bar-val">${a.exp}%</span></div>
+        </div>
+        <div class="desk-stats">
+          <div class="desk-stat"><span class="desk-stat-l">ATK</span><span class="desk-stat-v">${a.atk}</span></div>
+          <div class="desk-stat"><span class="desk-stat-l">DEF</span><span class="desk-stat-v">${a.def}</span></div>
+          <div class="desk-stat"><span class="desk-stat-l">INT</span><span class="desk-stat-v">${a.int}</span></div>
+          <div class="desk-stat"><span class="desk-stat-l">SPD</span><span class="desk-stat-v">${a.spd}</span></div>
+          <div class="desk-stat"><span class="desk-stat-l">LCK</span><span class="desk-stat-v">${a.lck}</span></div>
+          <div class="desk-stat"><span class="desk-stat-l">CHR</span><span class="desk-stat-v">${a.chr}</span></div>
+        </div>
+        <div class="speech-bubble">${a.speech.replace(/\n/g,'<br>')}</div>
+      </div>
+    `;
+    floor.appendChild(div);
+    // Add animated sprite to desk avatar
+    startWalkAnim(a.id, document.getElementById('desk-avatar-' + i), 4);
+  });
+}
+
+// Random sparkles
+function randomSparkle() {
+  const i = Math.floor(Math.random() * agents.length);
+  const container = document.getElementById('sparkle-' + i);
+  if (!container) return;
+  const s = document.createElement('span');
+  s.className = 'sparkle';
+  s.textContent = ['✨','⭐','💫'][Math.floor(Math.random() * 3)];
+  s.style.left = (Math.random() * 80 + 10) + '%';
+  s.style.top = (Math.random() * 80 + 10) + '%';
+  container.appendChild(s);
+  setTimeout(() => s.remove(), 2000);
+}
+setInterval(randomSparkle, 3000);
+
+const bubbleTexts = [
+  ['ビアンカは　どうがを　せいせいしている！\n「Remotionで　アニメーションを　つくっています」','ビアンカは　じまくを　せいせいちゅう！\n「AI字幕、かんぺき！」','ビアンカは　どうがを　エンコードちゅう！\n「もうすぐ　かんせい…！」'],
+  ['バーバラは　LPを　じどうせいせいしている！\n「こうこくコピーを　かんがえています」','バーバラは　SNSとうこうを　さくせいちゅう！\n「バズる　コンテンツを　つくる！」','バーバラは　こうこくを　ぶんせきちゅう！\n「CVRが　あがってきた！」'],
+  ['フローラは　コードを　かいています！\n「Renderに　デプロイちゅう！」','フローラは　GitHubに　プッシュちゅう！\n「よし、マージ　かんりょう！」','フローラは　テストを　じっこうちゅう！\n「オールグリーン！」'],
+  ['テリーは　じょうほうを　あつめている！\n「ライバルサイトを　しらべています」','テリーは　Webスクレイピングちゅう！\n「データ　しゅうしゅうかんりょう！」','テリーは　きょうごうを　ちょうさちゅう！\n「おもしろい　データを　はっけん！」'],
+];
+function rotateSpeech() {
+  const bubbles = document.querySelectorAll('.speech-bubble');
+  bubbles.forEach((b, i) => {
+    if (i < bubbleTexts.length) {
+      const texts = bubbleTexts[i];
+      b.innerHTML = texts[Math.floor(Math.random() * texts.length)].replace(/\n/g,'<br>');
+    }
+  });
+}
+setInterval(rotateSpeech, 8000);
+
+function completeQuest(el) {
+  const status = el.querySelector('.cmd-status');
+  if (status.classList.contains('status-done')) return;
+  status.textContent = 'とうばつずみ';
+  status.className = 'cmd-status status-done';
+  el.style.position = 'relative';
+  for (let i = 0; i < 8; i++) {
+    const s = document.createElement('span');
+    s.className = 'sparkle';
+    s.textContent = '✨';
+    s.style.left = (Math.random() * 100) + '%';
+    s.style.top = (Math.random() * 100) + '%';
+    s.style.animationDelay = (Math.random() * 0.5) + 's';
+    el.appendChild(s);
+    setTimeout(() => s.remove(), 2000);
+  }
+  addBattleLog('クエストを　クリアした！　EXP ' + (Math.floor(Math.random() * 200) + 50) + ' かくとく！');
+}
+
+function addBattleLog(text) {
+  const log = document.getElementById('battle-log');
+  const li = document.createElement('li');
+  const now = new Date();
+  const time = now.getHours().toString().padStart(2,'0') + ':' + now.getMinutes().toString().padStart(2,'0');
+  li.innerHTML = '<span class="log-time">' + time + '</span>' + text;
+  log.insertBefore(li, log.firstChild);
+  if (log.children.length > 8) log.removeChild(log.lastChild);
+}
+
+// ==================== TASK BOARD ====================
+let draggedCard = null;
+function renderTasks() {
+  ['todo','doing','done'].forEach(col => {
+    const container = document.getElementById('col-' + col);
+    container.innerHTML = '';
+    const colTasks = tasks.filter(t => t.col === col);
+    document.getElementById('count-' + col).textContent = colTasks.length;
+    colTasks.forEach(t => {
+      const card = document.createElement('div');
+      card.className = 'kanban-card';
+      card.draggable = true;
+      card.dataset.id = t.id;
+      const ag = agents[t.assignee];
+      card.innerHTML = `
+        <div class="card-title">${t.title}</div>
+        <div class="card-footer">
+          <span class="card-assignee" style="font-size:10px;color:${ag.color}">${ag.name}</span>
+          <span class="card-tag tag-${t.tag}">${t.tagLabel}</span>
+        </div>
+      `;
+      card.addEventListener('dragstart', e => { draggedCard = t.id; card.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; });
+      card.addEventListener('dragend', () => { card.classList.remove('dragging'); draggedCard = null; document.querySelectorAll('.kanban-col').forEach(c => c.classList.remove('drag-over')); });
+      container.appendChild(card);
+    });
+  });
+  document.querySelectorAll('.kanban-col').forEach(col => {
+    col.addEventListener('dragover', e => { e.preventDefault(); col.classList.add('drag-over'); });
+    col.addEventListener('dragleave', () => col.classList.remove('drag-over'));
+    col.addEventListener('drop', e => {
+      e.preventDefault(); col.classList.remove('drag-over');
+      if (draggedCard) { const task = tasks.find(t => t.id === draggedCard); if (task) { task.col = col.dataset.col; renderTasks(); } }
+    });
+  });
+}
+
+// ==================== CALENDAR ====================
+let calYear = 2026, calMonth = 2;
+const calEvents = { hourly:'💓 ハートビート', daily:'📊 デイリーレポート', weekly:'📋 しゅうじレポート' };
+function changeMonth(delta) {
+  if (delta === 0) { calYear = 2026; calMonth = 2; }
+  else { calMonth += delta; if (calMonth > 11) { calMonth = 0; calYear++; } if (calMonth < 0) { calMonth = 11; calYear--; } }
+  renderCalendar();
+}
+function renderCalendar() {
+  const months = ['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月'];
+  document.getElementById('cal-title').textContent = calYear + '年 ' + months[calMonth];
+  const grid = document.getElementById('cal-grid');
+  grid.innerHTML = '';
+  ['日','月','火','水','木','金','土'].forEach(d => { const dh = document.createElement('div'); dh.className = 'cal-day-header'; dh.textContent = d; grid.appendChild(dh); });
+  const firstDay = new Date(calYear, calMonth, 1).getDay();
+  const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+  const prevDays = new Date(calYear, calMonth, 0).getDate();
+  const today = new Date();
+  const isCurrentMonth = today.getFullYear() === calYear && today.getMonth() === calMonth;
+  for (let i = firstDay - 1; i >= 0; i--) { const dd = document.createElement('div'); dd.className = 'cal-day other-month'; dd.innerHTML = '<div class="day-num">' + (prevDays - i) + '</div>'; grid.appendChild(dd); }
+  for (let d = 1; d <= daysInMonth; d++) {
+    const dd = document.createElement('div');
+    dd.className = 'cal-day' + (isCurrentMonth && d === today.getDate() ? ' today' : '');
+    let html = '<div class="day-num">' + d + '</div>';
+    html += '<div class="cal-event daily">' + calEvents.daily + '</div>';
+    if (new Date(calYear, calMonth, d).getDay() === 1) html += '<div class="cal-event weekly">' + calEvents.weekly + '</div>';
+    if (isCurrentMonth && d === today.getDate()) html += '<div class="cal-event hourly">' + calEvents.hourly + '</div>';
+    dd.innerHTML = html;
+    grid.appendChild(dd);
+  }
+  const totalCells = firstDay + daysInMonth;
+  const remaining = (7 - (totalCells % 7)) % 7;
+  for (let i = 1; i <= remaining; i++) { const dd = document.createElement('div'); dd.className = 'cal-day other-month'; dd.innerHTML = '<div class="day-num">' + i + '</div>'; grid.appendChild(dd); }
+}
+
+// ==================== MEMORY ====================
+function renderMemory() {
+  const list = document.getElementById('memory-list');
+  list.innerHTML = '';
+  memories.forEach((m, i) => {
+    const div = document.createElement('div');
+    div.className = 'memory-file' + (i === 0 ? ' active' : '');
+    div.innerHTML = '<div class="mem-date">📄 ' + m.date + '</div><div class="mem-preview">' + m.entries[0].text.substring(0, 40) + '...</div>';
+    div.addEventListener('click', () => { document.querySelectorAll('.memory-file').forEach(f => f.classList.remove('active')); div.classList.add('active'); showMemory(i); });
+    list.appendChild(div);
+  });
+  showMemory(0);
+}
+function showMemory(idx) {
+  const m = memories[idx];
+  document.getElementById('memory-content').innerHTML = '<h3>📖 ' + m.date + ' の　きろく</h3>' +
+    m.entries.map(e => '<div class="mem-entry"><div class="mem-time"><span class="timeline-dot"></span>' + e.time + '</div>' + e.text + '</div>').join('');
+}
+
+// ==================== DOCUMENTS ====================
+function renderDocs() {
+  const grid = document.getElementById('doc-grid');
+  grid.innerHTML = '';
+  docs.forEach(d => {
+    const card = document.createElement('div');
+    card.className = 'doc-card dq-win';
+    card.innerHTML = '<div class="doc-icon">' + d.icon + '</div><h3>' + d.name + '</h3><div class="doc-desc">' + d.desc + '</div><div class="doc-meta"><span class="doc-url">' + d.url + '</span><span class="badge badge-' + d.badge + '">' + d.badgeLabel + '</span></div>';
+    grid.appendChild(card);
+  });
+}
+
+// ==================== TEAM (NAKAMA) ====================
+function renderTeam() {
+  const container = document.getElementById('team-sections');
+  container.innerHTML = '';
+  TEAM_GROUPS.forEach(group => {
+    const section = document.createElement('div');
+    section.className = 'team-section';
+    const header = document.createElement('div');
+    header.className = 'team-section-header';
+    header.innerHTML = `<span class="game-badge">${group.game}</span><span class="section-title">「${group.title}」</span>`;
+    section.appendChild(header);
+    const grid = document.createElement('div');
+    grid.className = 'team-grid';
+    group.ids.forEach((charId, idx) => {
+      const ch = CHAR_MAP[charId];
+      if (!ch) return;
+      const card = document.createElement('div');
+      card.className = 'team-card dq-win';
+      const hpPct = Math.round(ch.hp / ch.maxHp * 100);
+      const mpPct = Math.round(ch.mp / ch.maxMp * 100);
+      const isActive = ch.hp > ch.maxHp * 0.3;
+      card.innerHTML = `
+        <div class="team-avatar-wrap" id="ta-${charId}">
+          <span class="status-dot ${isActive ? 'status-active' : 'status-idle'}"></span>
+        </div>
+        <h3>${ch.name}</h3>
+        <div class="team-role">${ch.role}</div>
+        <div style="font-size:10px;color:var(--gold);margin-bottom:4px">Lv. ${Math.floor(ch.hp / 3 + 20)}</div>
+        <div class="team-hpbar">
+          <span class="team-hpbar-label" style="color:var(--hp)">HP</span>
+          <div class="team-hpbar-track"><div class="team-hpbar-fill fill-hp" style="width:${hpPct}%"></div></div>
+          <span class="team-hpbar-val">${ch.hp}</span>
+        </div>
+        <div class="team-hpbar">
+          <span class="team-hpbar-label" style="color:var(--mp)">MP</span>
+          <div class="team-hpbar-track"><div class="team-hpbar-fill fill-mp" style="width:${mpPct}%"></div></div>
+          <span class="team-hpbar-val">${ch.mp}</span>
+        </div>
+        <div class="team-popup">
+          <div class="popup-title">${ch.name} のステータス</div>
+          <div class="popup-stat"><span class="ps-l">ATK</span><span class="ps-v">${ch.atk}</span></div>
+          <div class="popup-stat"><span class="ps-l">DEF</span><span class="ps-v">${ch.def}</span></div>
+          <div class="popup-stat"><span class="ps-l">INT</span><span class="ps-v">${ch.int}</span></div>
+          <div class="popup-stat"><span class="ps-l">SPD</span><span class="ps-v">${ch.spd}</span></div>
+          <div class="popup-stat"><span class="ps-l">LCK</span><span class="ps-v">${ch.lck}</span></div>
+          <div class="popup-stat"><span class="ps-l">CHR</span><span class="ps-v">${ch.chr}</span></div>
+        </div>
+      `;
+      grid.appendChild(card);
+      // Add sprite to avatar wrap
+      const avWrap = card.querySelector('#ta-' + charId);
+      const sp = createCharSprite(charId, 4);
+      sp.style.animation = 'charBounce 2.5s ease-in-out infinite';
+      sp.style.animationDelay = (idx * 0.25) + 's';
+      // Insert before status dot
+      avWrap.insertBefore(sp, avWrap.firstChild);
+    });
+    section.appendChild(grid);
+    container.appendChild(section);
+  });
+}
+
+// ==================== PARTY FLUCTUATION ====================
+function fluctuateParty() {
+  agents.forEach((a, i) => {
+    const pm = document.getElementById('pm-' + a.id);
+    if (!pm) return;
+    const hpFill = pm.querySelector('.fill-hp');
+    const mpFill = pm.querySelector('.fill-mp');
+    const hpVal = pm.querySelector('.mini-bar:nth-child(1) .mini-bar-val');
+    const mpVal = pm.querySelector('.mini-bar:nth-child(2) .mini-bar-val');
+    if (!hpFill || !mpFill) return;
+    const hpPct = 75 + Math.floor(Math.random() * 25);
+    const mpPct = 30 + Math.floor(Math.random() * 70);
+    hpFill.style.width = hpPct + '%';
+    mpFill.style.width = mpPct + '%';
+    if (hpVal) hpVal.textContent = Math.floor(a.hp[1] * hpPct / 100);
+    if (mpVal) mpVal.textContent = Math.floor(a.mp[1] * mpPct / 100);
+  });
+}
+setInterval(fluctuateParty, 10000);
+
+// ==================== RANDOM LEVEL UP ====================
+function randomLevelUp() {
+  const units = document.querySelectorAll('.desk-unit');
+  if (!units.length) return;
+  const unit = units[Math.floor(Math.random() * units.length)];
+  const tag = unit.querySelector('.levelup-tag');
+  if (!tag) return;
+  tag.style.opacity = '1';
+  const zone = unit.querySelector('.sparkle-zone');
+  for (let i = 0; i < 6; i++) {
+    setTimeout(() => {
+      const s = document.createElement('span');
+      s.className = 'sparkle';
+      s.textContent = '✨';
+      s.style.left = (Math.random() * 100) + '%';
+      s.style.top = (Math.random() * 100) + '%';
+      zone.appendChild(s);
+      setTimeout(() => s.remove(), 2000);
+    }, i * 100);
+  }
+  addBattleLog(agents[Math.floor(Math.random() * agents.length)].name + 'は　レベルが　あがった！');
+  setTimeout(() => { tag.style.opacity = '0'; }, 3000);
+}
+setInterval(randomLevelUp, 20000);
+setTimeout(randomLevelUp, 5000);
+
+// ==================== INIT ====================
+renderPartyPanel();
+renderOffice();
+renderTasks();
+renderCalendar();
+renderMemory();
+renderDocs();
+renderTeam();
+animateCountUp();
+</script>
+</body>
+</html>
